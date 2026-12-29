@@ -4,14 +4,17 @@ import pytest
 
 from llm.provider_factory import (
     _create_gemini_provider,
+    _create_groq_provider,
     _create_ollama_provider,
     _create_openai_provider,
     get_provider,
 )
+from llm.providers.errors import ProviderConfigurationError
 from llm.providers.fallback_provider import (
     FallbackProvider,
     ProviderFallbackError,
 )
+from llm.providers.groq_provider import GroqProvider
 
 
 def test_get_provider_uses_local_provider_by_default(
@@ -140,6 +143,13 @@ def test_get_provider_rejects_unsupported_provider(
             "gemini-3.8-flash",
         ),
         (
+            _create_groq_provider,
+            "llm.providers.groq_provider",
+            "GroqProvider",
+            "GROQ_MODEL",
+            "qwen/qwen3.8-27b",
+        ),
+        (
             _create_openai_provider,
             "llm.providers.openai_provider",
             "OpenAIProvider",
@@ -181,6 +191,12 @@ def test_provider_factory_uses_default_model(
             "GEMINI_MODEL",
         ),
         (
+            _create_groq_provider,
+            "llm.providers.groq_provider",
+            "GroqProvider",
+            "GROQ_MODEL",
+        ),
+        (
             _create_openai_provider,
             "llm.providers.openai_provider",
             "OpenAIProvider",
@@ -202,6 +218,60 @@ def test_provider_factory_uses_custom_model(
         provider_factory()
 
     mock_provider.assert_called_once_with(model="custom-test-model")
+
+
+def test_get_provider_supports_manual_groq_selection() -> None:
+    with patch("llm.providers.groq_provider.GroqProvider") as mock_provider:
+        provider = get_provider("groq")
+
+    mock_provider.assert_called_once_with(model="qwen/qwen3.8-27b")
+    assert provider is mock_provider.return_value
+
+
+def test_groq_provider_requires_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    with pytest.raises(
+        ProviderConfigurationError,
+        match="GROQ_API_KEY environment variable is not configured",
+    ):
+        GroqProvider(model="test-model")
+
+
+def test_automatic_selection_preserves_existing_providers() -> None:
+    provider = get_provider("automatic")
+
+    assert isinstance(provider, FallbackProvider)
+    assert [name.casefold() for name, _ in provider.providers] == [
+        "ollama",
+        "gemini",
+        "groq",
+    ]
+
+
+def test_automatic_selection_falls_back_to_groq_after_ollama_and_gemini_fail() -> None:
+    with (
+        patch("llm.provider_factory._create_ollama_provider") as ollama_factory,
+        patch("llm.provider_factory._create_gemini_provider") as gemini_factory,
+        patch("llm.provider_factory._create_groq_provider") as groq_factory,
+    ):
+        ollama_factory.return_value.generate.side_effect = TimeoutError(
+            "Ollama unavailable"
+        )
+        gemini_factory.return_value.generate.side_effect = TimeoutError(
+            "Gemini unavailable"
+        )
+        groq_factory.return_value.generate.return_value = "Groq response."
+
+        provider = get_provider("automatic")
+        response = provider.generate("Hello")
+
+    assert response == "Groq response."
+    ollama_factory.assert_called_once_with()
+    gemini_factory.assert_called_once_with()
+    groq_factory.assert_called_once_with()
 
 
 def test_get_provider_falls_back_when_gemini_api_key_is_missing(
@@ -257,6 +327,7 @@ def test_invalid_global_configuration_fails_before_provider_initialization(
         patch("llm.provider_factory._create_ollama_provider") as ollama_factory,
         patch("llm.provider_factory._create_gemini_provider") as gemini_factory,
         patch("llm.provider_factory._create_openai_provider") as openai_factory,
+        patch("llm.provider_factory._create_groq_provider") as groq_factory,
     ):
         with pytest.raises(ValueError, match=expected_message):
             get_provider()
@@ -264,3 +335,4 @@ def test_invalid_global_configuration_fails_before_provider_initialization(
     ollama_factory.assert_not_called()
     gemini_factory.assert_not_called()
     openai_factory.assert_not_called()
+    groq_factory.assert_not_called()

@@ -1,6 +1,10 @@
+"""Tests for language model provider fallback."""
+
 from unittest.mock import Mock
 
+import httpx
 import pytest
+from groq import APIError as GroqAPIError
 
 from llm.providers.base_provider import BaseProvider
 from llm.providers.errors import ProviderConfigurationError
@@ -244,3 +248,36 @@ def test_final_error_does_not_expose_provider_error_messages() -> None:
     assert secret not in message
     assert "API key missing" not in message
     assert "Request failed" not in message
+
+
+def test_tries_next_provider_when_groq_api_fails() -> None:
+    """Try the next provider when the Groq API raises an operational error."""
+    groq_request = httpx.Request(
+        "POST",
+        "https://api.groq.com/openai/v1/chat/completions",
+    )
+    groq_error = GroqAPIError(
+        "Groq API unavailable",
+        request=groq_request,
+        body=None,
+    )
+
+    groq_factory = Mock(side_effect=groq_error)
+
+    gemini = Mock(spec=BaseProvider)
+    gemini.generate.return_value = "Response from Gemini."
+    gemini_factory = Mock(return_value=gemini)
+
+    fallback = FallbackProvider(
+        [
+            ("Groq", groq_factory),
+            ("Gemini", gemini_factory),
+        ]
+    )
+
+    result = fallback.generate("Hello")
+
+    assert result == "Response from Gemini."
+    groq_factory.assert_called_once_with()
+    gemini_factory.assert_called_once_with()
+    gemini.generate.assert_called_once_with("Hello")

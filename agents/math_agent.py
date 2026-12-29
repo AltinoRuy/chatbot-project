@@ -13,6 +13,7 @@ from core.expression_extractor import (
 from core.intent_parser import parse_intent
 from core.tools import add, divide, multiply, subtract
 from llm.provider_factory import get_provider
+from llm.providers.base_provider import BaseProvider
 from llm.providers.fallback_provider import (
     OPERATIONAL_ERRORS,
     ProviderFallbackError,
@@ -476,7 +477,10 @@ def _contextual_operation_is_grounded(
     )
 
 
-def _interpret_with_llm(message: str) -> dict[str, Any]:
+def _interpret_with_llm(
+    message: str,
+    provider: BaseProvider | None = None,
+) -> dict[str, Any]:
     """Interpret a request and validate the provider's structured response."""
     prompt = (
         f"{MATH_AGENT_PROMPT}\n"
@@ -486,7 +490,8 @@ def _interpret_with_llm(message: str) -> dict[str, Any]:
 
     # Provider initialization and generation failures are infrastructure errors.
     try:
-        response = get_provider().generate(prompt)
+        active_provider = provider or get_provider()
+        response = active_provider.generate(prompt)
     except OPERATIONAL_ERRORS + (ProviderFallbackError,):
         return {"intent": "provider_unavailable"}
 
@@ -617,7 +622,11 @@ def _process_llm_interpretation(
     )
 
 
-def process_math_message(message: str, memory: Memory) -> MathResult:
+def process_math_message(
+    message: str,
+    memory: Memory,
+    provider: BaseProvider | None = None,
+) -> MathResult:
     """Process a mathematical request using deterministic rules first."""
     expression = extract_expression(message)
 
@@ -646,5 +655,5 @@ def process_math_message(message: str, memory: Memory) -> MathResult:
         memory.save_result(result)
         return MathResult(handled=True, result=result)
 
-    interpretation = _interpret_with_llm(message)
+    interpretation = _interpret_with_llm(message, provider)
     return _process_llm_interpretation(interpretation, memory)

@@ -445,3 +445,57 @@ def test_math_result_is_preserved_when_writer_raises_unexpected_error(
     assert "RuntimeError" in caplog.text
     assert secret not in response
     assert secret not in caplog.text
+
+
+def test_process_message_injects_provider_into_math_and_writer() -> None:
+    memory = Memory()
+    provider = Mock()
+
+    with (
+        patch(
+            "services.orchestrator.process_math_message",
+            return_value=MathResult(
+                handled=True,
+                result=9.0,
+            ),
+        ) as mock_process_math,
+        patch(
+            "services.orchestrator.write_response",
+            return_value="The result is 9.",
+        ) as mock_write_response,
+    ):
+        result = process_message("5 + 4", memory, provider)
+
+    assert result == "The result is 9."
+    mock_process_math.assert_called_once_with("5 + 4", memory, provider)
+    mock_write_response.assert_called_once_with(
+        "5 + 4",
+        9.0,
+        provider=provider,
+    )
+
+
+def test_process_message_injects_provider_for_general_message() -> None:
+    memory = Memory()
+    provider = Mock()
+
+    with (
+        patch(
+            "services.orchestrator.process_math_message",
+            return_value=MathResult(
+                handled=False,
+            ),
+        ) as mock_process_math,
+        patch(
+            "services.orchestrator.write_response",
+            return_value="Hello! How can I help you?",
+        ) as mock_write_response,
+    ):
+        result = process_message("hello", memory, provider)
+
+    assert result == "Hello! How can I help you?"
+    mock_process_math.assert_called_once_with("hello", memory, provider)
+    mock_write_response.assert_called_once_with(
+        "hello",
+        provider=provider,
+    )

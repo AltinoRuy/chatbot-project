@@ -339,6 +339,7 @@ def write_response(
     error: str | None = None,
     response_type: ResponseType | None = None,
     error_type: MathErrorType | None = None,
+    provider: BaseProvider | None = None,
 ) -> str:
     """Generate a response while preserving authoritative application data.
 
@@ -348,6 +349,7 @@ def write_response(
         needs_context: Whether a previous mathematical result is required.
         error: Error message produced by the application.
         response_type: Type of clarification or provider failure response.
+        provider: Optional provider shared by the orchestrator.
 
     Returns:
         A localized response that respects the application guardrails.
@@ -388,7 +390,7 @@ def write_response(
             ),
         )
 
-        response = _generate_response_from_provider(prompt)
+        response = _generate_response_from_provider(prompt, provider)
 
         if not response or _contains_numbers(response):
             return _fallback_response_type(message, response_type)
@@ -416,7 +418,7 @@ def write_response(
             ),
         )
 
-        response = _generate_response_from_provider(prompt)
+        response = _generate_response_from_provider(prompt, provider)
 
         if not _is_valid_error_response(response):
             return _fallback_error(message, localized_error)
@@ -440,7 +442,7 @@ def write_response(
             ),
         )
 
-        response = _generate_response_from_provider(prompt)
+        response = _generate_response_from_provider(prompt, provider)
 
         if not _is_valid_result_response(response):
             return _fallback_result(message, formatted_result)
@@ -459,7 +461,7 @@ def write_response(
             ),
         )
 
-        response = _generate_response_from_provider(prompt)
+        response = _generate_response_from_provider(prompt, provider)
 
         if not response or _contains_numbers(response):
             return _fallback_context(message)
@@ -476,7 +478,7 @@ def write_response(
         ),
     )
 
-    response = _generate_response_from_provider(prompt)
+    response = _generate_response_from_provider(prompt, provider)
 
     if not response or _contains_new_numbers(message, response):
         return _fallback_non_math(message)
@@ -484,12 +486,16 @@ def write_response(
     return response
 
 
-def _generate_response_from_provider(prompt: str) -> str:
-    """Generate a response safely, including provider initialization."""
-    try:
-        provider = get_provider()
-    except OPERATIONAL_ERRORS + (ProviderFallbackError,):
-        return ""
+def _generate_response_from_provider(
+    prompt: str,
+    provider: BaseProvider | None = None,
+) -> str:
+    """Generate a response using the supplied or configured provider."""
+    if provider is None:
+        try:
+            provider = get_provider()
+        except OPERATIONAL_ERRORS + (ProviderFallbackError,):
+            return ""
 
     return _generate_response(provider, prompt)
 

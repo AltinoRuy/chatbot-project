@@ -18,6 +18,7 @@ from agents.writer_agent import (
     write_response,
 )
 from core.tools import DivisionByZeroError
+from llm.providers.base_provider import BaseProvider
 from services.memory import Memory
 
 logger = logging.getLogger(__name__)
@@ -25,8 +26,7 @@ logger = logging.getLogger(__name__)
 _GENERIC_ERROR_RESPONSES = {
     "pt": ("Ocorreu um erro inesperado ao processar sua mensagem. " "Tente novamente."),
     "es": (
-        "Se produjo un error inesperado al procesar tu mensaje. "
-        "Int\u00e9ntalo de nuevo."
+        "Se produjo un error inesperado al procesar tu mensaje. " "Inténtalo de nuevo."
     ),
     "en": (
         "An unexpected error occurred while processing your message. "
@@ -111,18 +111,23 @@ _VALID_FALLBACK_STATES = (
 def process_message(
     message: str,
     memory: Memory,
+    provider: BaseProvider | None = None,
 ) -> str:
     """Process a message while containing unexpected application errors.
 
     Args:
         message: Original user message.
         memory: Session memory for mathematical context.
+        provider: Optional provider shared by the Math and Writer agents.
 
     Returns:
         A response safe to display to the user.
     """
     try:
-        return _process_message(message, memory)
+        if provider is None:
+            return _process_message(message, memory)
+
+        return _process_message(message, memory, provider)
     except Exception as error:
         logger.error(
             "Unexpected error at the message boundary (%s).",
@@ -134,34 +139,40 @@ def process_message(
 def _process_message(
     message: str,
     memory: Memory,
+    provider: BaseProvider | None = None,
 ) -> str:
     """Process a user message through the chatbot workflow.
 
     Args:
         message: User message to process.
         memory: Memory instance used by the math workflow.
+        provider: Optional provider shared by the Math and Writer agents.
 
     Returns:
         A natural-language response.
     """
     try:
-        math_result = process_math_message(message, memory)
+        if provider is None:
+            math_result = process_math_message(message, memory)
+        else:
+            math_result = process_math_message(message, memory, provider)
+
     except DivisionByZeroError:
-        return _write_with_fallback(message, "division_by_zero")
+        return _write_with_fallback(message, "division_by_zero", provider)
     except InvalidMathematicalExpressionError:
-        return _write_with_fallback(message, "invalid_expression")
+        return _write_with_fallback(message, "invalid_expression", provider)
     except UnsupportedMathOperatorError as error:
         logger.warning(
             "Unsupported mathematical operator encountered (%s).",
             type(error).__name__,
         )
-        return _write_with_fallback(message, "unsupported_operator")
+        return _write_with_fallback(message, "unsupported_operator", provider)
     except NonFiniteMathResultError as error:
         logger.error(
             "Mathematical calculation produced a non-finite result (%s).",
             type(error).__name__,
         )
-        return _write_with_fallback(message, "non_finite_result")
+        return _write_with_fallback(message, "non_finite_result", provider)
     except MathDomainError as error:
         logger.error(
             "Math domain error could not be mapped safely (%s).",
@@ -176,29 +187,30 @@ def _process_message(
         return _safe_unexpected_response(message)
 
     if math_result.needs_clarification:
-        return _write_with_fallback(message, "ambiguous")
+        return _write_with_fallback(message, "ambiguous", provider)
 
     if math_result.interpretation_failed:
-        return _write_with_fallback(message, "interpretation_failed")
+        return _write_with_fallback(message, "interpretation_failed", provider)
 
     if math_result.provider_unavailable:
-        return _write_with_fallback(message, "provider_unavailable")
+        return _write_with_fallback(message, "provider_unavailable", provider)
 
     if not math_result.handled:
-        return _write_with_fallback(message, "non_math")
+        return _write_with_fallback(message, "non_math", provider)
 
     if math_result.needs_context:
-        return _write_with_fallback(message, "context")
+        return _write_with_fallback(message, "context", provider)
 
     if math_result.result is not None:
-        return _write_result_response(message, math_result.result)
+        return _write_result_response(message, math_result.result, provider)
 
-    return _write_with_fallback(message, "non_math")
+    return _write_with_fallback(message, "non_math", provider)
 
 
 def _write_with_fallback(
     message: str,
     state: FallbackState = "non_math",
+    provider: BaseProvider | None = None,
 ) -> str:
     """Generate a response using an explicit, typed response state."""
     if state not in _VALID_FALLBACK_STATES:
@@ -206,19 +218,46 @@ def _write_with_fallback(
 
     try:
         if state in _RESPONSE_TYPES:
-            return write_response(message, response_type=state)
+            if provider is None:
+                return write_response(message, response_type=state)
+
+            return write_response(
+                message,
+                response_type=state,
+                provider=provider,
+            )
 
         if state == "context":
-            return write_response(message, None, True)
+            if provider is None:
+                return write_response(message, None, True)
+
+            return write_response(
+                message,
+                None,
+                True,
+                provider=provider,
+            )
 
         if state in _MATH_ERROR_MESSAGES:
+            if provider is None:
+                return write_response(
+                    message,
+                    error=_MATH_ERROR_MESSAGES[state],
+                    error_type=_MATH_ERROR_TYPES[state],
+                )
+
             return write_response(
                 message,
                 error=_MATH_ERROR_MESSAGES[state],
                 error_type=_MATH_ERROR_TYPES[state],
+                provider=provider,
             )
 
-        return write_response(message)
+        if provider is None:
+            return write_response(message)
+
+        return write_response(message, provider=provider)
+
     except Exception as writer_error:
         logger.error(
             "Writer failed while preparing a %s response (%s).",
@@ -241,6 +280,7 @@ def _write_with_fallback(
             )
 
         return fallback_response(message)
+
     except Exception as fallback_error:
         logger.error(
             "Writer fallback failed for a %s response (%s).",
@@ -250,10 +290,18 @@ def _write_with_fallback(
         raise
 
 
-def _write_result_response(message: str, result: float) -> str:
+def _write_result_response(
+    message: str,
+    result: float,
+    provider: BaseProvider | None = None,
+) -> str:
     """Preserve an authoritative result if response generation fails."""
     try:
-        return write_response(message, result)
+        if provider is None:
+            return write_response(message, result)
+
+        return write_response(message, result, provider=provider)
+
     except Exception as writer_error:
         logger.error(
             "Writer failed after a successful mathematical operation (%s).",
@@ -262,6 +310,7 @@ def _write_result_response(message: str, result: float) -> str:
 
     try:
         return fallback_result_response(message, result)
+
     except Exception as fallback_error:
         logger.error(
             "Result fallback failed after Writer failure (%s).",

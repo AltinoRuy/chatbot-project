@@ -2,6 +2,7 @@ import html
 
 import streamlit as st
 
+from llm.provider_factory import get_provider
 from services.memory import Memory
 from services.orchestrator import process_message
 
@@ -376,6 +377,9 @@ if "messages" not in st.session_state:
 if "memory" not in st.session_state:
     st.session_state.memory = Memory()
 
+if "provider" not in st.session_state:
+    st.session_state.provider = get_provider("automatic")
+
 
 st.markdown(
     """
@@ -462,6 +466,7 @@ if prompt:
     response = process_message(
         prompt,
         st.session_state.memory,
+        provider=st.session_state.provider,
     )
 
     st.session_state.messages.append(

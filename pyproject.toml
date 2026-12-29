@@ -4,9 +4,13 @@ profile = "black"
 [tool.coverage.run]
 source = [
     "agents",
+    "api",
     "core",
     "llm",
     "services",
+]
+omit = [
+    "*/tests/*",
 ]
 
 [tool.coverage.report]

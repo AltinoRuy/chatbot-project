@@ -6,6 +6,7 @@ from collections.abc import Callable
 import httpx
 import ollama
 from google.genai import errors as gemini_errors
+from groq import APIError as GroqAPIError
 from openai import APIError
 
 from llm.providers.base_provider import BaseProvider
@@ -21,8 +22,11 @@ OPERATIONAL_ERRORS = (
     httpx.HTTPError,
     ollama.ResponseError,
     APIError,
+    GroqAPIError,
     gemini_errors.APIError,
 )
+
+PROVIDER_ERRORS = OPERATIONAL_ERRORS + (ProviderConfigurationError,)
 
 
 class ProviderFallbackError(RuntimeError):
@@ -69,7 +73,7 @@ class FallbackProvider(BaseProvider):
             try:
                 provider = provider_factory()
                 response = provider.generate(prompt)
-            except OPERATIONAL_ERRORS + (ProviderConfigurationError,) as error:
+            except PROVIDER_ERRORS as error:
                 failures.append(f"{provider_name} ({type(error).__name__})")
                 logger.warning(
                     "Provider %s failed with %s; trying the next provider.",
