@@ -1,12 +1,13 @@
 # AI Chatbot
 
-A local AI chatbot built with Python, Streamlit, and Ollama. The project demonstrates agent orchestration, tool usage, context management, memory, prompt engineering, guardrails, and LLM provider abstraction without relying on agent frameworks such as LangChain or CrewAI.
+A local AI chatbot built with Python, Streamlit, and Ollama, with an additional HTTP API built using FastAPI. The project demonstrates agent orchestration, tool usage, context management, memory, prompt engineering, guardrails, and LLM provider abstraction without relying on agent frameworks such as LangChain or CrewAI.
 
 ## Demo
 
 Here is the chatbot running with contextual mathematical memory.
 
 ![AI Chatbot demo](assets/chatbot-demo.png)
+
 ## Overview
 
 The chatbot processes user messages through a lightweight agent architecture composed of an Orchestrator, a Math Agent, and a Writer Agent.
@@ -19,6 +20,8 @@ The application maintains two complementary forms of session state:
 
 - Streamlit conversation history stores previous user and assistant messages.
 - The `Memory` service stores the latest authoritative mathematical result for contextual mathematical operations.
+
+The project also exposes the chatbot through a FastAPI HTTP API, allowing external applications, including a separate frontend, to communicate with the same application workflow.
 
 ### Example
 
@@ -37,7 +40,11 @@ In the second interaction, the Math Agent retrieves `9` from memory and applies 
 ## Features
 
 - Streamlit chat interface
+- FastAPI HTTP API
 - Session-based conversation history
+- HTTP chat endpoint
+- Health check endpoint
+- In-memory API session management
 - Mathematical operations:
   - Addition
   - Subtraction
@@ -52,158 +59,198 @@ In the second interaction, the Math Agent retrieves `9` from memory and applies 
 - Agent-specific prompts and guardrails
 - LLM provider abstraction
 - Configurable LLM provider fallback
+- Automatic provider selection
 - Ollama integration
 - Google Gemini integration
-- OpenAI integration
+- Groq integration
+- OpenAI provider implementation retained for legacy configuration
 - Writer guardrails
 - Multilingual mathematical parsing
+- HTTP request validation
+- API error handling
 - Unit tests with pytest
 - Black code formatting
 - Flake8 linting
 - Isort import sorting
 - Test coverage enforcement
 - Typed Python code
-- No LangChain, CrewAI, or FastAPI
+- No LangChain or CrewAI
 
 ## Architecture
 
-The application follows a layered architecture that separates mathematical processing, orchestration, language generation, and memory.
+The application follows a layered architecture that separates mathematical processing, orchestration, language generation, memory, HTTP communication, and LLM provider implementations.
 
 ```text
-                         +----------------------+
-                         |      Streamlit       |
-                         |       app.py         |
-                         +----------+-----------+
-                                    |
-                                    v
-                         +----------------------+
-                         |     Orchestrator     |
-                         |      Coordinates     |
-                         +----------+-----------+
-                                    |
-                       +------------+------------+
-                       |                         |
-                       v                         v
-               +----------------+       +----------------+
-               |   Math Agent   |       |  Writer Agent  |
-               |                |       |                |
-               | Parse math     |       | Natural        |
-               | Parse context  |       | language       |
-               | LLM fallback   |       | response       |
-               | Validate       |       | Guardrails     |
-               | Call tools     |       +-------+--------+
-               | Store result   |               |
-               +-------+--------+               |
-                       |                        |
-                       +-----------+------------+
-                                   |
-                                   v
-                       +-------------------------+
-                       | LLM Provider Abstraction|
-                       |      Factory + Fallback |
-                       +------------+------------+
-                                    |
-                  +-----------------+-----------------+
-                  |                 |                 |
-                  v                 v                 v
-             Ollama Provider   Gemini Provider   OpenAI Provider
-                  |                 |                 |
-                  v                 v                 v
-             Local model       Gemini API        OpenAI API
+                  +-------------------------+
+                  |     Streamlit UI        |
+                  |        app.py           |
+                  +------------+------------+
+                               |
+                               |
+                  +------------v------------+
+                  |                         |
+                  |      Orchestrator       |
+                  |                         |
+                  +------------+------------+
+                               |
+                  +------------+------------+
+                  |                         |
+                  v                         v
+          +---------------+       +----------------+
+          |   Math Agent  |       |  Writer Agent  |
+          |               |       |                |
+          | Parse math    |       | Natural        |
+          | Parse context |       | language       |
+          | LLM fallback  |       | response       |
+          | Validate      |       | Guardrails     |
+          | Call tools    |       +-------+--------+
+          | Store result  |               |
+          +-------+-------+               |
+                  |                       |
+                  +-----------+-----------+
+                              |
+                              v
+                  +-------------------------+
+                  | LLM Provider Abstraction|
+                  |     Factory + Fallback  |
+                  +------------+------------+
+                               |
+             +-----------------+-----------------+
+             |                 |                 |
+             v                 v                 v
+        Ollama Provider   Gemini Provider   Groq Provider
+             |                 |                 |
+             v                 v                 v
+        Local model       Gemini API         Groq API
 
-               +----------------+
-               | Mathematical   |
-               |     Tools      |
-               +-------+--------+
-                       |
-                       v
-                    Result
-                       |
-                       v
-               +----------------+
-               |     Memory     |
-               | Latest result  |
-               +----------------+
+                  +----------------+
+                  | Mathematical   |
+                  |     Tools      |
+                  +-------+--------+
+                          |
+                          v
+                       Result
+                          |
+                          v
+                  +----------------+
+                  |     Memory     |
+                  | Latest result  |
+                  +----------------+
+
+
+                  +-------------------------+
+                  |       FastAPI           |
+                  |       api/main.py       |
+                  +------------+------------+
+                               |
+                               v
+                  +-------------------------+
+                  |      SessionStore       |
+                  |   API session state     |
+                  +------------+------------+
+                               |
+                               v
+                         Orchestrator
 ```
+
+The application has two entry points:
+
+- Streamlit provides the original interactive chat interface.
+- FastAPI exposes the chatbot workflow through HTTP endpoints.
+
+Both entry points use the application's orchestration and agent architecture.
 
 ### Responsibility flow
 
 ```text
 User message
-     |
-     v
-Streamlit
-     |
-     v
-Orchestrator
-     |
-     v
-Math Agent
-     |
-     +-- Complete expression
-     |       |
-     |       v
-     |   Expression Extractor
-     |       |
-     |       v
-     |   Validate expression
-     |       |
-     |       v
-     |   Math Tools
-     |       |
-     |       v
-     |   Save result to Memory
-     |
-     +-- Contextual operation
-     |       |
-     |       v
-     |   Intent Parser / Context
-     |       |
-     |       v
-     |   Retrieve previous result
-     |       |
-     |       v
-     |   Math Tools
-     |       |
-     |       v
-     |   Save result to Memory
-     |
-     +-- Other or unresolved request
-             |
-             v
-         LLM interpretation
-             |
-             v
-         Validate structured output
-             |
-             v
-         Validate grounding and intent
-             |
-             +-- Valid mathematical request
-             |       |
-             |       v
-             |   Math Tools
-             |       |
-             |       v
-             |   Save result to Memory
-             |
-             +-- Non-mathematical, ambiguous,
-                 or failed interpretation
-                     |
-                     v
-                 Structured MathResult
-     |
-     v
-Orchestrator handles result or error
-     |
-     v
-Writer Agent, when appropriate
-     |
-     v
-Natural-language response
-     |
-     v
-Streamlit
+    |
+    +-----------------------------+
+    |                             |
+    v                             v
+Streamlit                       FastAPI
+    |                             |
+    |                         Validate request
+    |                             |
+    |                         Resolve session
+    |                             |
+    +--------------+--------------+
+                   |
+                   v
+              Orchestrator
+                   |
+                   v
+                Math Agent
+                   |
+                   +-- Complete expression
+                   |       |
+                   |       v
+                   |   Expression Extractor
+                   |       |
+                   |       v
+                   |   Validate expression
+                   |       |
+                   |       v
+                   |   Math Tools
+                   |       |
+                   |       v
+                   |   Save result to Memory
+                   |
+                   +-- Contextual operation
+                   |       |
+                   |       v
+                   |   Intent Parser / Context
+                   |       |
+                   |       v
+                   |   Retrieve previous result
+                   |       |
+                   |       v
+                   |   Math Tools
+                   |       |
+                   |       v
+                   |   Save result to Memory
+                   |
+                   +-- Other or unresolved request
+                           |
+                           v
+                       LLM interpretation
+                           |
+                           v
+                       Validate structured output
+                           |
+                           v
+                       Validate grounding and intent
+                           |
+                           +-- Valid mathematical request
+                           |       |
+                           |       v
+                           |   Math Tools
+                           |       |
+                           |       v
+                           |   Save result to Memory
+                           |
+                           +-- Non-mathematical, ambiguous,
+                               or failed interpretation
+                                   |
+                                   v
+                               Structured MathResult
+                   |
+                   v
+          Orchestrator handles result or error
+                   |
+                   v
+          Writer Agent, when appropriate
+                   |
+                   v
+          Natural-language response
+                   |
+          +--------+--------+
+          |                 |
+          v                 v
+       Streamlit          FastAPI
+                            |
+                            v
+                       HTTP response
 ```
 
 The Orchestrator coordinates the workflow but does not interpret mathematical operations or execute mathematical tools directly.
@@ -309,20 +356,20 @@ the workflow becomes:
 
 ```text
 5 + 4
-    |
-    v
+   |
+   v
 add(5, 4)
-    |
-    v
+   |
+   v
 9
-    |
-    v
+   |
+   v
 Memory
-    |
-    v
+   |
+   v
 divide(9, 2)
-    |
-    v
+   |
+   v
 4.5
 ```
 
@@ -398,9 +445,9 @@ The parsing logic is deterministic and does not rely on an LLM to infer the math
 
 ## Memory
 
-The application uses two complementary forms of session state.
+The application uses complementary forms of session state.
 
-### Conversation history
+### Streamlit conversation history
 
 Streamlit stores the conversation history in:
 
@@ -447,37 +494,96 @@ The separation is intentional:
 - Conversation history provides conversational state for the interface.
 - Mathematical memory provides the specific numerical context required for follow-up calculations.
 
+### API session management
+
+The HTTP API uses `SessionStore` to manage conversation sessions independently of Streamlit's session state.
+
+The session store maintains session data in memory, including the mathematical memory and provider selection associated with each API session.
+
+The current configuration uses:
+
+- Maximum sessions: `1000`
+- Session time-to-live: `1800` seconds
+
+API sessions are process-local and are not persisted to a database. Restarting the API process clears the in-memory sessions.
+
 ## LLM Provider Architecture
 
 The project separates the application from concrete LLM implementations through a provider abstraction.
 
 ```text
 Application
-     |
-     v
+    |
+    v
 Provider Factory
-     |
-     v
+    |
+    v
 Fallback Provider
-     |
-     +--> Ollama Provider
-     |
-     +--> Gemini Provider
-     |
-     +--> OpenAI Provider
+    |
+    +--> Ollama Provider
+    |
+    +--> Gemini Provider
+    |
+    +--> Groq Provider
+    |
+    +--> OpenAI Provider
 ```
 
-The provider factory configures the fallback order through the `CHATBOT_PROVIDERS` environment variable. By default, only the local `ollama` provider is enabled. Cloud providers such as Gemini and OpenAI must be explicitly included in `CHATBOT_PROVIDERS`.
+The provider architecture supports two configuration paths:
+
+1. Explicit provider selection through the application or HTTP API.
+2. Legacy provider-chain configuration through the `CHATBOT_PROVIDERS` environment variable.
+
+### Automatic provider selection
+
+When `provider_choice="automatic"` is explicitly selected, the application attempts the providers in this order:
+
+1. Ollama
+2. Gemini
+3. Groq
+
+The first provider that returns a valid non-empty response is used.
+
+If a provider fails, the fallback mechanism attempts the next provider in the configured automatic chain.
+
+### Manual provider selection
+
+The application also supports explicit selection of:
+
+- `ollama`
+- `gemini`
+- `groq`
+
+OpenAI remains registered for legacy provider configuration, but explicit OpenAI selection is currently disabled.
+
+### Legacy provider configuration
+
+When no explicit provider choice is supplied, the application uses the legacy `CHATBOT_PROVIDERS` environment variable.
+
+The default legacy configuration is:
+
+```text
+ollama
+```
+
+This is separate from the explicit `automatic` selection.
 
 The default models configured by the application are:
 
 - Ollama: `llama3.2:3b`
 - Gemini: `gemini-3.8-flash`
+- Groq: `qwen/qwen3.8-27b`
 - OpenAI: `gpt-5.6-terra`
 
 The fallback provider tries each configured provider in order and returns the first non-empty response. If all providers fail, it raises a `ProviderFallbackError`.
 
-A configured cloud provider with a missing required API key raises `ProviderConfigurationError`, allowing the fallback chain to try the next configured provider. Invalid global `CHATBOT_PROVIDERS` configuration (empty lists, duplicate names, or unsupported providers) fails immediately with `ValueError`. Only explicitly classified operational errors and provider-specific configuration errors allow fallback; unexpected programming errors propagate. Fallback diagnostics and logs include the provider name and exception type, not raw exception messages or credentials.
+A configured cloud provider with a missing required API key raises `ProviderConfigurationError`, allowing the fallback chain to try the next configured provider.
+
+Invalid global `CHATBOT_PROVIDERS` configuration, including empty lists, duplicate names, or unsupported providers, fails immediately with `ValueError`.
+
+Only explicitly classified operational errors and provider-specific configuration errors allow fallback. Unexpected programming errors propagate.
+
+Fallback diagnostics and logs include the provider name and exception type, not raw exception messages or credentials.
 
 Provider-related modules are located under:
 
@@ -490,6 +596,7 @@ llm/
         fallback_provider.py
         ollama_provider.py
         gemini_provider.py
+        groq_provider.py
         openai_provider.py
 ```
 
@@ -497,26 +604,162 @@ llm/
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `CHATBOT_PROVIDERS` | Comma-separated provider order | `ollama` |
+| `CHATBOT_PROVIDERS` | Comma-separated legacy provider order | `ollama` |
 | `OLLAMA_MODEL` | Ollama model identifier | `llama3.2:3b` |
 | `GEMINI_API_KEY` | Gemini API key | Required when Gemini is used |
 | `GEMINI_MODEL` | Gemini model identifier | `gemini-3.8-flash` |
-| `OPENAI_API_KEY` | OpenAI API key | Required when OpenAI is used |
+| `GROQ_API_KEY` | Groq API key | Required when Groq is used |
+| `GROQ_MODEL` | Groq model identifier | `qwen/qwen3.8-27b` |
+| `OPENAI_API_KEY` | OpenAI API key | Required for legacy OpenAI configuration |
 | `OPENAI_MODEL` | OpenAI model identifier | `gpt-5.6-terra` |
 
-Ollama runs locally. Gemini and OpenAI require valid API credentials when they are included in the provider chain.
+Ollama runs locally. Gemini and Groq require valid API credentials when they are included in the provider chain. OpenAI remains available for legacy configuration, although explicit OpenAI selection is currently disabled.
 
-For example, to use Gemini before OpenAI without Ollama, configure:
+For example, to configure a legacy fallback chain using Gemini and Groq:
 
 ```powershell
-$env:CHATBOT_PROVIDERS = "gemini,openai"
+$env:CHATBOT_PROVIDERS = "gemini,groq"
 $env:GEMINI_API_KEY = "your-gemini-api-key"
-$env:OPENAI_API_KEY = "your-openai-api-key"
+$env:GROQ_API_KEY = "your-groq-api-key"
 ```
 
-These commands set environment variables for the current PowerShell session only. Use secure secret management for persistent or production deployments; do not commit API keys to the repository.
+These commands set environment variables for the current PowerShell session only.
+
+Use secure secret management for persistent or production deployments. Do not commit API keys to the repository.
 
 If a provider fails or returns an empty response, the fallback mechanism attempts the next configured provider.
+
+## HTTP API
+
+The project includes a FastAPI application that exposes the chatbot through HTTP.
+
+The API is an additional entry point to the existing application workflow. It does not replace the Streamlit interface.
+
+### Starting the API
+
+Activate the virtual environment and run:
+
+```powershell
+python -m uvicorn api.main:app --reload
+```
+
+By default, the API is available at:
+
+```text
+http://127.0.0.1:8000
+```
+
+Interactive API documentation is available at:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+### Available endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | API health check |
+| `POST` | `/api/chat` | Send a message and receive a chatbot response |
+
+### Health check
+
+Request:
+
+```http
+GET /health
+```
+
+Response:
+
+```json
+{
+  "status": "ok"
+}
+```
+
+### Chat endpoint
+
+Request:
+
+```http
+POST /api/chat
+Content-Type: application/json
+```
+
+Example request:
+
+```json
+{
+  "message": "What is 5 + 4?",
+  "session_id": null,
+  "provider_choice": "automatic"
+}
+```
+
+Example response:
+
+```json
+{
+  "response": "The result is 9.",
+  "session_id": "generated-session-id",
+  "provider_choice": "automatic"
+}
+```
+
+The `session_id` returned by the API should be reused in subsequent requests to continue the same session.
+
+Example follow-up request:
+
+```json
+{
+  "message": "divide 2",
+  "session_id": "generated-session-id",
+  "provider_choice": "automatic"
+}
+```
+
+The API uses the session's previous mathematical result as context for supported follow-up operations.
+
+### Request validation
+
+The chat endpoint validates incoming requests.
+
+- `message` is required.
+- `message` must contain between 1 and 10000 characters.
+- `session_id` is optional.
+- `provider_choice` is optional and limited to 32 characters.
+
+Invalid request payloads are rejected through FastAPI/Pydantic validation.
+
+### Provider selection through the API
+
+The `provider_choice` field controls provider selection.
+
+Supported values include:
+
+- `automatic`
+- `ollama`
+- `gemini`
+- `groq`
+
+When `automatic` is supplied, the application uses the automatic provider chain:
+
+```text
+Ollama -> Gemini -> Groq
+```
+
+When a provider choice is omitted, the API preserves the existing session provider when applicable. For a new session without an explicit choice, the legacy provider configuration is used.
+
+### API session behavior
+
+The API uses an in-memory `SessionStore`.
+
+The store is configured with a maximum capacity of 1000 sessions and a time-to-live of 1800 seconds.
+
+Sessions are process-local. They are not shared between multiple API worker processes and are not persisted after a process restart.
+
+The current implementation is intended for local development and demonstration purposes.
 
 ## Project Structure
 
@@ -526,6 +769,10 @@ chatbot-project/
 +-- agents/
 |   +-- math_agent.py
 |   +-- writer_agent.py
+|
++-- api/
+|   +-- main.py
+|   +-- session_store.py
 |
 +-- core/
 |   +-- context_detector.py
@@ -545,9 +792,14 @@ chatbot-project/
 |       +-- fallback_provider.py
 |       +-- ollama_provider.py
 |       +-- gemini_provider.py
+|       +-- groq_provider.py
 |       +-- openai_provider.py
 |
 +-- tests/
+|   +-- test_main.py
+|   +-- test_session_store.py
+|   +-- test_groq_provider.py
+|   +-- ...
 |
 +-- app.py
 +-- pyproject.toml
@@ -561,6 +813,7 @@ chatbot-project/
 | Directory | Responsibility |
 |---|---|
 | `agents/` | Agent-specific application logic |
+| `api/` | FastAPI application and HTTP session management |
 | `core/` | Mathematical parsing, context detection, and tools |
 | `services/` | Application services such as orchestration and memory |
 | `llm/` | LLM provider abstraction and implementations |
@@ -571,22 +824,26 @@ chatbot-project/
 
 - Python
 - Streamlit
+- FastAPI
+- Uvicorn
 - Ollama
 - Google Gen AI SDK
 - OpenAI SDK
+- Groq SDK
 - `llama3.2:3b`
 - pytest
 - pytest-cov
 - Black
 - Flake8
 - Isort
+- Ruff
 - pip-audit
+- Pydantic
 
 The project intentionally does not use:
 
 - LangChain
 - CrewAI
-- FastAPI
 
 ## Requirements
 
@@ -616,7 +873,7 @@ After setting these variables, restart the Ollama process and open a new termina
 
 The exact Vulkan device index may vary depending on the GPUs detected by the system.
 
-For Gemini and OpenAI, configure the corresponding API key environment variables before using those providers.
+For Gemini and Groq, configure the corresponding API key environment variables before using those providers.
 
 ## Installation
 
@@ -659,6 +916,8 @@ ollama pull llama3.2:3b
 
 ## Running the Application
 
+### Streamlit interface
+
 Start the Streamlit application:
 
 ```powershell
@@ -685,6 +944,34 @@ Expected results:
 105
 ```
 
+### FastAPI HTTP server
+
+In another terminal, activate the virtual environment and run:
+
+```powershell
+python -m uvicorn api.main:app --reload
+```
+
+The API will be available at:
+
+```text
+http://127.0.0.1:8000
+```
+
+API documentation:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+Health check:
+
+```text
+http://127.0.0.1:8000/health
+```
+
+The Streamlit interface and FastAPI server can run simultaneously in separate terminal sessions.
+
 ## Testing
 
 Run the complete test suite:
@@ -699,64 +986,98 @@ Run the test suite with coverage:
 python -m pytest --cov --cov-report=term-missing -q
 ```
 
-Latest locally validated status:
+Latest locally validated test status:
 
 ```text
-425 passing tests
-
-96.93% code coverage
-
-80% minimum coverage threshold
+464 passed
+2 warnings
 ```
 
-Coverage is measured against production code in:
-
-```text
-agents/
-core/
-llm/
-services/
-```
-
-The `app.py` Streamlit interface is kept outside the coverage source because it is the presentation layer.
+The warnings observed in that execution came from dependency deprecations.
 
 The minimum required coverage is enforced through `pyproject.toml`.
+
+Coverage is measured against the production source configured in the project.
+
+The Streamlit interface is kept outside the coverage source because it is the presentation layer.
 
 ## Code Quality
 
 ### Black
 
+Check code formatting:
+
 ```powershell
 python -m black --check .
 ```
 
+Format the project:
+
+```powershell
+python -m black .
+```
+
 ### Isort
+
+Check import sorting:
 
 ```powershell
 python -m isort --check-only .
 ```
 
+Sort imports:
+
+```powershell
+python -m isort .
+```
+
 ### Flake8
+
+Run linting:
 
 ```powershell
 python -m flake8 .
 ```
 
+### Ruff
+
+Run Ruff checks:
+
+```powershell
+python -m ruff check .
+```
+
 ### Coverage
+
+Run coverage validation:
+
+```powershell
+python -m pytest --cov --cov-report=term-missing -q
+```
 
 The project enforces a minimum coverage of 80%.
 
-Latest locally validated coverage:
-
-```text
-96.93%
-```
-
 ## Dependency Security Note
 
-The dependency configuration was updated to use Streamlit 1.66.1 and Pillow 13.0.0 after a previous audit identified vulnerabilities in Pillow 12.3.0. The development environment also uses Black 26.10.1.
+The dependency configuration was updated to use Streamlit 1.66.1 and Pillow 13.0.0 after a previous audit identified vulnerabilities in Pillow 12.3.0.
 
-The latest local dependency audit completed successfully with no known vulnerabilities found, and `pip check` reported no broken requirements. The GitHub Actions workflow includes an audit of installed dependencies using `pip-audit`.
+The development environment also uses Black 26.10.1.
+
+The dependency audit can be executed with:
+
+```powershell
+python -m pip_audit
+```
+
+Check installed dependency consistency with:
+
+```powershell
+python -m pip check
+```
+
+The latest local dependency audit completed successfully with no known vulnerabilities found, and `pip check` reported no broken requirements.
+
+The GitHub Actions workflow includes an audit of installed dependencies using `pip-audit`.
 
 Security audit results depend on the installed dependency versions and the vulnerability database at the time of the scan. Rerun the audit regularly and review CI results before considering the project ready for production.
 
@@ -776,6 +1097,8 @@ The Writer Agent communicates results.
 
 Memory stores contextual state.
 
+The API handles HTTP communication and session management.
+
 ### Deterministic mathematical execution
 
 Mathematical calculations are deterministic application logic.
@@ -794,7 +1117,9 @@ are resolved using the previous mathematical result stored in session memory.
 
 ### Provider abstraction
 
-The application does not directly couple agent logic to a specific LLM implementation. Providers are selected through configuration and are invoked through the fallback mechanism.
+The application does not directly couple agent logic to a specific LLM implementation.
+
+Providers are selected through configuration or explicit provider selection and are invoked through the fallback mechanism.
 
 ### Guardrails
 
@@ -802,7 +1127,7 @@ The Writer Agent is constrained so that generated text cannot replace the author
 
 ### Testable architecture
 
-Core mathematical logic, agents, services, and provider components are separated from the Streamlit presentation layer, making the main application behavior independently testable.
+Core mathematical logic, agents, services, API components, and provider implementations are separated from the Streamlit presentation layer, making the main application behavior independently testable.
 
 ## Multilingual Mathematical Parsing
 
@@ -879,6 +1204,8 @@ This project demonstrates the fundamental concepts required to build a small age
 - Prompt engineering
 - Guardrails
 - LLM provider abstraction
+- HTTP API development
+- Session management
 - Automated testing
 - Code quality
 
